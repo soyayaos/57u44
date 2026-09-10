@@ -125,7 +125,7 @@ Commands:
   docker network rm <CIDR>      remove a docker network
   docker install <service> [v]  install a service (asks which network, picks a fixed free IP)
   docker ps [CIDR]               list networks and their containers (all networks if omitted)
-  docker restart <name>          restart a docker container
+  docker restart <name>          recreate a docker container (picks up .env changes)
   docker shell <name>            open a shell in a docker container (auto-detects bash/sh)
   exit | quit                   quit
 EOF
