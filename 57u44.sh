@@ -37,7 +37,7 @@ _57u44_complete_opts() {
         1)
             case "$w0" in
                 get|del) cache_keys ;;
-                docker) printf '%s\n' network install ps restart ;;
+                docker) printf '%s\n' network install ps restart shell ;;
             esac
             ;;
         2)
@@ -46,6 +46,7 @@ _57u44_complete_opts() {
                 "docker install") printf '%s\n' pg forgejo mattermost postfix ;;
                 "docker ps") cache_docker_network_subnets ;;
                 "docker restart") cache_docker_container_names ;;
+                "docker shell") cache_docker_container_names ;;
             esac
             ;;
         3)
@@ -125,6 +126,7 @@ Commands:
   docker install <service> [v]  install a service (asks which network, picks a fixed free IP)
   docker ps [CIDR]               list networks and their containers (all networks if omitted)
   docker restart <name>          restart a docker container
+  docker shell <name>            open a shell in a docker container (auto-detects bash/sh)
   exit | quit                   quit
 EOF
             ;;
@@ -158,8 +160,11 @@ EOF
                 restart)
                     docker_restart "${args[2]:-}"
                     ;;
+                shell)
+                    docker_shell "${args[2]:-}"
+                    ;;
                 "")
-                    echo "usage: docker <network|install|ps|restart> ..." >&2
+                    echo "usage: docker <network|install|ps|restart|shell> ..." >&2
                     ;;
                 *)
                     echo "unknown subcommand: docker ${args[1]}" >&2
