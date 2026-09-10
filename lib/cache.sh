@@ -251,6 +251,12 @@ cache_docker_container_ip() {
     sqlite3 "$CACHE_DB" "SELECT ip FROM docker_containers WHERE name = '$name';"
 }
 
+# cache_docker_container_names — prints every tracked container's name,
+# one per line (for tab-completion of 'docker restart').
+cache_docker_container_names() {
+    sqlite3 "$CACHE_DB" "SELECT name FROM docker_containers ORDER BY created_at;"
+}
+
 # cache_docker_container_rows_by_service SUBNET SERVICE — prints
 # "name<TAB>ip<TAB>version" for every container of SERVICE tracked on
 # SUBNET, ordered by creation time. Meant for machine consumption (e.g.

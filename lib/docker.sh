@@ -791,6 +791,34 @@ docker_ps() {
     done
 }
 
+# docker_restart NAME — restarts a docker container by name (any
+# container docker knows about, not just ones tracked by 57u44).
+docker_restart() {
+    local name="${1:-}"
+
+    if [[ -z "$name" ]]; then
+        echo "usage: docker restart <name>" >&2
+        return 1
+    fi
+
+    if ! command -v docker >/dev/null 2>&1; then
+        echo "57u44: docker not found" >&2
+        return 1
+    fi
+
+    if ! docker inspect "$name" >/dev/null 2>&1; then
+        echo "57u44: container $name not found" >&2
+        return 1
+    fi
+
+    if ! docker restart "$name" >/dev/null; then
+        echo "57u44: failed to restart $name" >&2
+        return 1
+    fi
+
+    echo "restarted $name"
+}
+
 # docker_install SERVICE [ARGS...] — dispatches to a per-service installer.
 docker_install() {
     local service="${1:-}"
