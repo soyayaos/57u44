@@ -43,7 +43,7 @@ _57u44_complete_opts() {
         2)
             case "$w0 $w1" in
                 "docker network") printf '%s\n' new list rm ;;
-                "docker install") printf '%s\n' pg forgejo mattermost ;;
+                "docker install") printf '%s\n' pg forgejo mattermost postfix ;;
                 "docker ps") cache_docker_network_subnets ;;
             esac
             ;;
