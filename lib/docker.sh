@@ -13,6 +13,11 @@ DOCKER_NETWORK_AUTO_PREFIX=24   # default mask for auto subnets and when
 _DOCKER_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P)"
 DOCKER_DATA_ROOT="${DOCKER_DATA_ROOT:-$(cd -- "$_DOCKER_LIB_DIR/.." >/dev/null 2>&1 && pwd -P)/tmp/docker}"
 
+# .env at the project root holds custom per-container variables, one per
+# line as "<CONTAINER_NAME>_<KEY>=<VALUE>" (e.g.
+# 57u44_mattermost_11_MAX_TOKENS=123). See _docker_custom_env_args.
+DOCKER_ENV_FILE="${DOCKER_ENV_FILE:-$(cd -- "$_DOCKER_LIB_DIR/.." >/dev/null 2>&1 && pwd -P)/.env}"
+
 # _ipv4_cidr_valid CIDR — checks that the string is IPv4[/mask]
 # with octets 0-255 and mask 0-32.
 _ipv4_cidr_valid() {
@@ -187,6 +192,37 @@ _docker_random_password() {
     fi
 }
 
+# _docker_custom_env_args CONTAINER_NAME — reads DOCKER_ENV_FILE (.env at
+# the project root) and, for every line "<CONTAINER_NAME>_<KEY>=<VALUE>",
+# prints a NUL-separated "-e" "<KEY>=<VALUE>" pair with the container-name
+# prefix stripped — meant to be spliced into a `docker run` invocation via
+#   local -a custom_env_args=()
+#   mapfile -d '' custom_env_args < <(_docker_custom_env_args "$name")
+#   docker run ... "${custom_env_args[@]}" ...
+# so that e.g. 57u44_mattermost_11_MAX_TOKENS=123 in .env becomes
+# -e MAX_TOKENS=123 for the container named 57u44_mattermost_11. Blank
+# lines and lines starting with "#" are ignored; a line whose key doesn't
+# start with "<CONTAINER_NAME>_" is skipped (it belongs to another
+# container). Prints nothing if DOCKER_ENV_FILE doesn't exist.
+_docker_custom_env_args() {
+    local container="$1" prefix="${1}_" line key value
+
+    [[ -f "$DOCKER_ENV_FILE" ]] || return 0
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        [[ "$line" == *=* ]] || continue
+
+        key="${line%%=*}"
+        value="${line#*=}"
+
+        [[ "$key" == "$prefix"* ]] || continue
+
+        printf '%s\0' "-e"
+        printf '%s\0' "${key#"$prefix"}=${value}"
+    done < "$DOCKER_ENV_FILE"
+}
+
 DOCKER_PG_DEFAULT_VERSION=18
 
 # _docker_wait_pg_ready NAME [TIMEOUT_SECONDS] — waits until the
@@ -212,6 +248,7 @@ _docker_wait_pg_ready() {
 _docker_install_pg_on() {
     local network_subnet="$1" network_name="$2" version="$3"
     local name ip data_dir password data_mount
+    local -a custom_env_args=()
 
     name="57u44_pg_${version}"
 
@@ -223,6 +260,7 @@ _docker_install_pg_on() {
     ip=$(cache_docker_container_next_free_ip "$network_subnet") || return 1
     data_dir=$(docker_container_data_dir "$network_name" "$name") || return 1
     password=$(_docker_random_password)
+    mapfile -d '' custom_env_args < <(_docker_custom_env_args "$name")
 
     # Since postgres:18, the image expects the volume at
     # /var/lib/postgresql (it manages a major-version subdirectory
@@ -239,6 +277,7 @@ _docker_install_pg_on() {
         --network "$network_name" \
         --ip "$ip" \
         -e POSTGRES_PASSWORD="$password" \
+        "${custom_env_args[@]}" \
         -v "$data_dir:$data_mount" \
         "postgres:$version" >/dev/null
     then
@@ -344,6 +383,7 @@ docker_install_forgejo() {
     local version="${1:-$DOCKER_FORGEJO_DEFAULT_VERSION}"
     local network_subnet network_name name ip data_dir
     local pg_name pg_ip pg_password db_name db_exists admin_password
+    local -a custom_env_args=()
 
     if ! command -v docker >/dev/null 2>&1; then
         echo "57u44: docker not found" >&2
@@ -381,6 +421,7 @@ docker_install_forgejo() {
 
     ip=$(cache_docker_container_next_free_ip "$network_subnet") || return 1
     data_dir=$(docker_container_data_dir "$network_name" "$name") || return 1
+    mapfile -d '' custom_env_args < <(_docker_custom_env_args "$name")
 
     if ! docker run -d \
         --name "$name" \
@@ -392,6 +433,7 @@ docker_install_forgejo() {
         -e GITEA__database__USER=postgres \
         -e GITEA__database__PASSWD="$pg_password" \
         -e GITEA__security__INSTALL_LOCK=true \
+        "${custom_env_args[@]}" \
         -v "$data_dir:/data" \
         "codeberg.org/forgejo/forgejo:$version" >/dev/null
     then
@@ -443,6 +485,7 @@ docker_install_mattermost() {
     local version="${1:-$DOCKER_MATTERMOST_DEFAULT_VERSION}"
     local network_subnet network_name name ip data_dir
     local pg_name pg_ip pg_password db_name db_exists image_tag
+    local -a custom_env_args=()
 
     if ! command -v docker >/dev/null 2>&1; then
         echo "57u44: docker not found" >&2
@@ -496,6 +539,7 @@ docker_install_mattermost() {
     fi
 
     image_tag="release-${version}"
+    mapfile -d '' custom_env_args < <(_docker_custom_env_args "$name")
 
     if ! docker run -d \
         --name "$name" \
@@ -504,6 +548,7 @@ docker_install_mattermost() {
         -e MM_SQLSETTINGS_DRIVERNAME=postgres \
         -e MM_SQLSETTINGS_DATASOURCE="postgres://postgres:$pg_password@$pg_ip:5432/$db_name?sslmode=disable&connect_timeout=10" \
         -e MM_SERVICESETTINGS_SITEURL="http://$ip:8065" \
+        "${custom_env_args[@]}" \
         -v "$data_dir/data:/mattermost/data" \
         -v "$data_dir/logs:/mattermost/logs" \
         -v "$data_dir/config:/mattermost/config" \
@@ -519,6 +564,136 @@ docker_install_mattermost() {
 
     echo "installed $name on $network_name ($ip), database $db_name on $pg_name ($pg_ip)"
     echo "open http://$ip:8065 and sign up — the first account created becomes the Mattermost system admin"
+}
+
+# _docker_uptime_since RFC3339_TIMESTAMP — prints a short human-readable
+# duration ("2d 5h", "5h 12m", "12m 3s" or "3s") elapsed since the given
+# timestamp (as found in `docker inspect`'s .State.StartedAt). Prints
+# "-" if the timestamp can't be parsed.
+_docker_uptime_since() {
+    local started="$1" started_epoch now_epoch diff days hours mins secs
+
+    started_epoch=$(date -d "$started" +%s 2>/dev/null) || { printf '-'; return; }
+    now_epoch=$(date +%s)
+    diff=$(( now_epoch - started_epoch ))
+    (( diff < 0 )) && diff=0
+
+    days=$(( diff / 86400 ))
+    hours=$(( (diff % 86400) / 3600 ))
+    mins=$(( (diff % 3600) / 60 ))
+    secs=$(( diff % 60 ))
+
+    if (( days > 0 )); then
+        printf '%dd %dh' "$days" "$hours"
+    elif (( hours > 0 )); then
+        printf '%dh %dm' "$hours" "$mins"
+    elif (( mins > 0 )); then
+        printf '%dm %ds' "$mins" "$secs"
+    else
+        printf '%ds' "$secs"
+    fi
+}
+
+# _docker_ps_print_network SUBNET NAME — prints one network's container
+# table: a header line with the network's name and CIDR, then a row per
+# container currently attached to it (running or not), each with its
+# IP inside the network, uptime, status, and (for running containers)
+# memory and CPU usage from `docker stats`.
+_docker_ps_print_network() {
+    local subnet="$1" name="$2"
+    local -a cids=() cnames=()
+    local cid cname
+
+    printf '\n== %s (%s) ==\n' "$name" "$subnet"
+
+    while IFS=$'\t' read -r cid cname; do
+        [[ -n "$cid" ]] || continue
+        cids+=("$cid")
+        cnames+=("$cname")
+    done < <(docker ps -a --filter "network=$name" --format '{{.ID}}'$'\t''{{.Names}}' 2>/dev/null)
+
+    if (( ${#cnames[@]} == 0 )); then
+        printf '  (no containers)\n'
+        return 0
+    fi
+
+    # One `docker stats` call for every running container, instead of one
+    # call per container, so this stays fast on networks with many services.
+    local -A stat_cpu=() stat_mem=()
+    while IFS=$'\t' read -r sname scpu smem; do
+        [[ -n "$sname" ]] || continue
+        stat_cpu["$sname"]="$scpu"
+        stat_mem["$sname"]="$smem"
+    done < <(docker stats --no-stream --format '{{.Name}}'$'\t''{{.CPUPerc}}'$'\t''{{.MemUsage}}' "${cnames[@]}" 2>/dev/null)
+
+    local ip status started uptime mem cpu i
+    printf '  %-22s %-15s %-10s %-10s %-24s %-8s\n' "NAME" "IP" "UPTIME" "STATUS" "MEM" "CPU"
+    for i in "${!cnames[@]}"; do
+        cname="${cnames[$i]}"
+        cid="${cids[$i]}"
+
+        ip=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$cid" 2>/dev/null)
+        status=$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null)
+
+        if [[ "$status" == "running" ]]; then
+            started=$(docker inspect --format '{{.State.StartedAt}}' "$cid" 2>/dev/null)
+            uptime=$(_docker_uptime_since "$started")
+            mem="${stat_mem[$cname]:--}"
+            cpu="${stat_cpu[$cname]:--}"
+        else
+            uptime="-"
+            mem="-"
+            cpu="-"
+        fi
+
+        printf '  %-22s %-15s %-10s %-10s %-24s %-8s\n' \
+            "$cname" "${ip:--}" "$uptime" "${status:--}" "$mem" "$cpu"
+    done
+}
+
+# docker_ps [CIDR] — lists, per network, the containers attached to it:
+# name, IP, uptime, status and (for running containers) memory/CPU
+# usage. With no argument, lists every network known to 57u44; given a
+# CIDR (same normalization as docker_network_new/rm — a bare IP gets
+# the default /24 mask appended), lists only that one.
+docker_ps() {
+    local requested="${1:-}" subnet=""
+    local -a subnets=() names=()
+
+    if ! command -v docker >/dev/null 2>&1; then
+        echo "57u44: docker not found" >&2
+        return 1
+    fi
+
+    if [[ -n "$requested" ]]; then
+        if ! subnet=$(_docker_normalize_cidr "$requested"); then
+            echo "57u44: invalid CIDR: $requested" >&2
+            return 1
+        fi
+    fi
+
+    local net_subnet net_name
+    while IFS=$'\t' read -r net_subnet net_name; do
+        [[ -n "$net_subnet" ]] || continue
+        [[ -n "$subnet" && "$net_subnet" != "$subnet" ]] && continue
+        subnets+=("$net_subnet")
+        names+=("$net_name")
+    done < <(cache_docker_network_rows)
+
+    if [[ -n "$subnet" && ${#subnets[@]} -eq 0 ]]; then
+        echo "57u44: unknown network: $subnet" >&2
+        return 1
+    fi
+
+    if (( ${#subnets[@]} == 0 )); then
+        echo "57u44: no docker networks yet, run 'docker network new' first" >&2
+        return 0
+    fi
+
+    local i
+    for i in "${!subnets[@]}"; do
+        _docker_ps_print_network "${subnets[$i]}" "${names[$i]}"
+    done
 }
 
 # docker_install SERVICE [ARGS...] — dispatches to a per-service installer.

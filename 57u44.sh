@@ -37,13 +37,14 @@ _57u44_complete_opts() {
         1)
             case "$w0" in
                 get|del) cache_keys ;;
-                docker) printf '%s\n' network install ;;
+                docker) printf '%s\n' network install ps ;;
             esac
             ;;
         2)
             case "$w0 $w1" in
                 "docker network") printf '%s\n' new list rm ;;
                 "docker install") printf '%s\n' pg forgejo mattermost ;;
+                "docker ps") cache_docker_network_subnets ;;
             esac
             ;;
         3)
@@ -121,6 +122,7 @@ Commands:
   docker network list           list known docker networks
   docker network rm <CIDR>      remove a docker network
   docker install <service> [v]  install a service (asks which network, picks a fixed free IP)
+  docker ps [CIDR]               list networks and their containers (all networks if omitted)
   exit | quit                   quit
 EOF
             ;;
@@ -148,8 +150,11 @@ EOF
                 install)
                     docker_install "${args[2]:-}" "${args[3]:-}"
                     ;;
+                ps)
+                    docker_ps "${args[2]:-}"
+                    ;;
                 "")
-                    echo "usage: docker <network|install> ..." >&2
+                    echo "usage: docker <network|install|ps> ..." >&2
                     ;;
                 *)
                     echo "unknown subcommand: docker ${args[1]}" >&2
