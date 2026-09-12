@@ -465,6 +465,20 @@ docker_install_forgejo() {
 
 DOCKER_MATTERMOST_DEFAULT_VERSION=11
 
+# _docker_service_published_ports SERVICE — prints, one per line as
+# HOST:CONTAINER/PROTO, the ports every container of SERVICE must
+# publish on the host. Used both when installing and when recreating on
+# restart, so a port added here reaches already-installed containers.
+#
+# Mattermost's calls plugin needs its RTC port reachable straight from
+# clients: WebRTC media is UDP (TCP as fallback) and doesn't go through
+# the HTTP reverse proxy that serves the rest of the app.
+_docker_service_published_ports() {
+    case "$1" in
+        mattermost) printf '%s\n' 8443:8443/udp 8443:8443/tcp ;;
+    esac
+}
+
 # docker_install_mattermost [VERSION] — installs Mattermost Team Edition
 # (default version 11; STRICTLY the -team-edition image, never the
 # Enterprise one: mattermost/mattermost-team-edition) on a network
@@ -484,8 +498,8 @@ DOCKER_MATTERMOST_DEFAULT_VERSION=11
 docker_install_mattermost() {
     local version="${1:-$DOCKER_MATTERMOST_DEFAULT_VERSION}"
     local network_subnet network_name name ip data_dir
-    local pg_name pg_ip pg_password db_name db_exists image_tag
-    local -a custom_env_args=()
+    local pg_name pg_ip pg_password db_name db_exists image_tag spec
+    local -a custom_env_args=() port_args=()
 
     if ! command -v docker >/dev/null 2>&1; then
         echo "57u44: docker not found" >&2
@@ -540,11 +554,15 @@ docker_install_mattermost() {
 
     image_tag="release-${version}"
     mapfile -d '' custom_env_args < <(_docker_custom_env_args "$name")
+    while IFS= read -r spec; do
+        [[ -n "$spec" ]] && port_args+=(-p "$spec")
+    done < <(_docker_service_published_ports mattermost)
 
     if ! docker run -d \
         --name "$name" \
         --network "$network_name" \
         --ip "$ip" \
+        "${port_args[@]}" \
         -e MM_SQLSETTINGS_DRIVERNAME=postgres \
         -e MM_SQLSETTINGS_DATASOURCE="postgres://postgres:$pg_password@$pg_ip:5432/$db_name?sslmode=disable&connect_timeout=10" \
         -e MM_SERVICESETTINGS_SITEURL="http://$ip:8065" \
@@ -801,17 +819,22 @@ docker_ps() {
 # previous env and then overlays the current .env values on top of it (a
 # later "-e KEY=..." always wins over an earlier one for the same key),
 # so this also picks up variables that were added to .env after the
-# container was first installed. Anything not tracked by 57u44 itself
-# (port publishing, restart policy, custom command/entrypoint) isn't
-# reproduced, since none of 57u44's installers use those.
+# container was first installed. Published ports are handled the same
+# way: the container's existing ones are replayed, then whatever its
+# service requires (see _docker_service_published_ports) is added on top
+# if missing — so a container installed before its service started
+# needing a port gets it on restart. Anything else not tracked by 57u44
+# itself (restart policy, custom entrypoint) isn't reproduced, since none
+# of 57u44's installers use those.
 #
 # The old container is stopped and renamed out of the way rather than
 # removed outright, so that if the recreated one fails to start (bad
 # image, IP conflict, ...) the original is renamed back and restarted
 # instead of leaving the service down with nothing to roll back to.
 docker_restart() {
-    local name="${1:-}" image network ip mode line src dst rw backup
-    local -a env_args=() mount_args=() custom_env_args=() network_args=() cmd_args=()
+    local name="${1:-}" image network ip mode line src dst rw backup host_ip host_port port spec
+    local -a env_args=() mount_args=() custom_env_args=() network_args=() cmd_args=() port_args=()
+    local -A bound_ports=()
 
     if [[ -z "$name" ]]; then
         echo "usage: docker restart <name>" >&2
@@ -852,6 +875,24 @@ docker_restart() {
         mount_args+=(-v "$src:$dst:$mode")
     done < <(docker inspect --format '{{range .Mounts}}{{.Source}}'$'\t''{{.Destination}}'$'\t''{{.RW}}{{"\n"}}{{end}}' "$name")
 
+    # HostIp goes last: it's usually empty, and a leading empty tab-separated
+    # field would be swallowed by read (tab is IFS whitespace).
+    while IFS=$'\t' read -r port host_port host_ip; do
+        [[ -n "$port" ]] || continue
+        bound_ports["$port"]=1
+        if [[ -n "$host_ip" ]]; then
+            port_args+=(-p "$host_ip:$host_port:$port")
+        else
+            port_args+=(-p "$host_port:$port")
+        fi
+    done < <(docker inspect --format '{{range $port, $bindings := .HostConfig.PortBindings}}{{range $bindings}}{{$port}}'$'\t''{{.HostPort}}'$'\t''{{.HostIp}}{{"\n"}}{{end}}{{end}}' "$name")
+
+    # spec is HOST:CONTAINER/PROTO; the inspect keys above are CONTAINER/PROTO.
+    while IFS= read -r spec; do
+        [[ -n "$spec" && -z "${bound_ports[${spec#*:}]:-}" ]] || continue
+        port_args+=(-p "$spec")
+    done < <(_docker_service_published_ports "$(cache_docker_container_service "$name")")
+
     # Config.Cmd always reflects the effective command, whether it's the
     # image's own default (postgres, forgejo, mattermost, postfix — none
     # of 57u44's installers override it) or a runtime override, so
@@ -880,6 +921,7 @@ docker_restart() {
     if docker run -d \
         --name "$name" \
         "${network_args[@]}" \
+        "${port_args[@]}" \
         "${env_args[@]}" \
         "${custom_env_args[@]}" \
         "${mount_args[@]}" \

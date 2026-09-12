@@ -251,6 +251,14 @@ cache_docker_container_ip() {
     sqlite3 "$CACHE_DB" "SELECT ip FROM docker_containers WHERE name = '$name';"
 }
 
+# cache_docker_container_service NAME — prints the service (pg, forgejo,
+# mattermost, postfix) recorded for a container; nothing if untracked.
+cache_docker_container_service() {
+    local name
+    name=$(_cache_sql_escape "$1")
+    sqlite3 "$CACHE_DB" "SELECT service FROM docker_containers WHERE name = '$name';"
+}
+
 # cache_docker_container_names — prints every tracked container's name,
 # one per line (for tab-completion of 'docker restart').
 cache_docker_container_names() {
