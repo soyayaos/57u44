@@ -13,6 +13,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -
 source "$SCRIPT_DIR/lib/cache.sh"
 # shellcheck source=lib/docker.sh
 source "$SCRIPT_DIR/lib/docker.sh"
+# shellcheck source=lib/wh_ch520.sh
+source "$SCRIPT_DIR/lib/wh_ch520.sh"
 
 cache_init || exit 1
 
@@ -32,12 +34,13 @@ _57u44_complete_opts() {
 
     case "$cword" in
         0)
-            printf '%s\n' help set get del list clear docker exit quit
+            printf '%s\n' help set get del list clear docker wh-ch520 exit quit
             ;;
         1)
             case "$w0" in
                 get|del) cache_keys ;;
                 docker) printf '%s\n' network install ps restart shell port ;;
+                wh-ch520) printf '%s\n' rec list ;;
             esac
             ;;
         2)
@@ -148,6 +151,8 @@ Commands:
   docker restart <name>          recreate a docker container (picks up .env changes)
   docker shell <name>            open a shell in a docker container (auto-detects bash/sh)
   docker port <name>             list a docker container's published ports
+  wh-ch520 rec [device]          record a call (mic + call audio); Ctrl+C to stop
+  wh-ch520 list                  list connected audio devices (cards/sinks/sources)
   exit | quit                   quit
 EOF
             ;;
@@ -192,6 +197,22 @@ EOF
                     ;;
                 *)
                     echo "unknown subcommand: docker ${args[1]}" >&2
+                    ;;
+            esac
+            ;;
+        wh-ch520)
+            case "${args[1]:-}" in
+                rec)
+                    wh_ch520_rec "${args[2]:-}"
+                    ;;
+                list)
+                    wh_ch520_list
+                    ;;
+                "")
+                    echo "usage: wh-ch520 <rec|list> ..." >&2
+                    ;;
+                *)
+                    echo "unknown subcommand: wh-ch520 ${args[1]}" >&2
                     ;;
             esac
             ;;
