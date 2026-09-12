@@ -37,7 +37,7 @@ _57u44_complete_opts() {
         1)
             case "$w0" in
                 get|del) cache_keys ;;
-                docker) printf '%s\n' network install ps restart shell ;;
+                docker) printf '%s\n' network install ps restart shell port ;;
             esac
             ;;
         2)
@@ -47,6 +47,7 @@ _57u44_complete_opts() {
                 "docker ps") cache_docker_network_subnets ;;
                 "docker restart") cache_docker_container_names ;;
                 "docker shell") cache_docker_container_names ;;
+                "docker port") cache_docker_container_names ;;
             esac
             ;;
         3)
@@ -102,12 +103,31 @@ _57u44_tab() {
 }
 bind -x '"\t": _57u44_tab' 2>/dev/null
 
+# Command history across sessions (Up/Down in the prompt). `read -e`
+# navigates bash's history list but never adds to it, and a
+# non-interactive script neither loads nor saves a history file on its
+# own, so all three steps are done by hand: load at startup, `history -s`
+# each entered line, `history -a` it to the file right away (so a crash
+# or a second concurrent REPL doesn't lose it). exit/quit aren't saved
+# so that Up lands on the last real command next time.
+HISTFILE="$CACHE_DIR/history"
+HISTSIZE=10000
+HISTFILESIZE=10000
+HISTCONTROL=ignoredups
+history -r "$HISTFILE" 2>/dev/null
+
 echo "57u44: settings cache ready ($CACHE_DB)"
 echo "Type 'help' for the list of commands, 'exit' to quit."
 
 while true; do
-    read -e -r -p "57u44> " -a args || { echo; break; }
+    read -e -r -p "57u44> " line || { echo; break; }
+    read -r -a args <<<"$line"
     cmd="${args[0]:-}"
+
+    if [[ -n "$cmd" && "$cmd" != exit && "$cmd" != quit ]]; then
+        history -s "$line"
+        history -a "$HISTFILE"
+    fi
 
     case "$cmd" in
         "")
@@ -127,6 +147,7 @@ Commands:
   docker ps [CIDR]               list networks and their containers (all networks if omitted)
   docker restart <name>          recreate a docker container (picks up .env changes)
   docker shell <name>            open a shell in a docker container (auto-detects bash/sh)
+  docker port <name>             list a docker container's published ports
   exit | quit                   quit
 EOF
             ;;
@@ -163,8 +184,11 @@ EOF
                 shell)
                     docker_shell "${args[2]:-}"
                     ;;
+                port)
+                    docker_port "${args[2]:-}"
+                    ;;
                 "")
-                    echo "usage: docker <network|install|ps|restart|shell> ..." >&2
+                    echo "usage: docker <network|install|ps|restart|shell|port> ..." >&2
                     ;;
                 *)
                     echo "unknown subcommand: docker ${args[1]}" >&2
