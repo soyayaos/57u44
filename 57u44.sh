@@ -15,6 +15,8 @@ source "$SCRIPT_DIR/lib/cache.sh"
 source "$SCRIPT_DIR/lib/docker.sh"
 # shellcheck source=lib/wh_ch520.sh
 source "$SCRIPT_DIR/lib/wh_ch520.sh"
+# shellcheck source=lib/rust.sh
+source "$SCRIPT_DIR/lib/rust.sh"
 
 cache_init || exit 1
 
@@ -27,20 +29,35 @@ cache_init || exit 1
 # press and lets it rewrite the line directly via READLINE_LINE /
 # READLINE_POINT, which does work in a non-interactive script.
 
-# _57u44_complete_opts CWORD WORD0 WORD1 WORD2 — prints, one per line,
-# the valid completions for position CWORD given the earlier words.
+# _57u44_complete_opts CWORD WORD... — prints, one per line, the valid
+# completions for position CWORD given all the words on the line so far
+# (the WORD at index CWORD, if present, is the partial one being
+# completed).
 _57u44_complete_opts() {
-    local cword="$1" w0="${2:-}" w1="${3:-}" w2="${4:-}"
+    local cword="$1"
+    shift
+    local -a words=("$@")
+    local w0="${words[0]:-}" w1="${words[1]:-}" w2="${words[2]:-}"
+    local cur="${words[cword]:-}" prev=""
+    (( cword > 0 )) && prev="${words[cword-1]}"
+
+    # `rust install` takes any number of rustup-init options, so it is
+    # completed by position relative to the previous word, not by CWORD.
+    if [[ "$w0 $w1" == "rust install" && "$cword" -ge 2 ]]; then
+        rust_install_completions "$prev" "$cur"
+        return
+    fi
 
     case "$cword" in
         0)
-            printf '%s\n' help set get del list clear docker wh-ch520 exit quit
+            printf '%s\n' help set get del list clear docker wh-ch520 rust exit quit
             ;;
         1)
             case "$w0" in
                 get|del) cache_keys ;;
                 docker) printf '%s\n' network install ps restart shell port ;;
                 wh-ch520) printf '%s\n' rec list ;;
+                rust) printf '%s\n' install ;;
             esac
             ;;
         2)
@@ -82,7 +99,7 @@ _57u44_tab() {
     local opt
     while IFS= read -r opt; do
         [[ -n "$opt" && "$opt" == "$cur"* ]] && matches+=("$opt")
-    done < <(_57u44_complete_opts "$cword" "${words[0]:-}" "${words[1]:-}" "${words[2]:-}")
+    done < <(_57u44_complete_opts "$cword" "${words[@]}")
 
     (( ${#matches[@]} == 0 )) && return
 
@@ -153,6 +170,7 @@ Commands:
   docker port <name>             list a docker container's published ports
   wh-ch520 rec [device]          record a call (mic + call audio); Ctrl+C to stop
   wh-ch520 list                  list connected audio devices (cards/sinks/sources)
+  rust install [args]            install Rust via rustup (args go to rustup-init, e.g. -y)
   exit | quit                   quit
 EOF
             ;;
@@ -213,6 +231,19 @@ EOF
                     ;;
                 *)
                     echo "unknown subcommand: wh-ch520 ${args[1]}" >&2
+                    ;;
+            esac
+            ;;
+        rust)
+            case "${args[1]:-}" in
+                install)
+                    rust_install "${args[@]:2}"
+                    ;;
+                "")
+                    echo "usage: rust <install> ..." >&2
+                    ;;
+                *)
+                    echo "unknown subcommand: rust ${args[1]}" >&2
                     ;;
             esac
             ;;
