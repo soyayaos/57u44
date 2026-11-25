@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lib/rust.sh — 57u44 Rust toolchain installation via rustup.
+# mod/dev/rust.sh — 57u44 Rust toolchain installation via rustup.
 #
 # Requires curl. The rustup installer is interactive (it asks to confirm
 # or customize the installation) and reads its answers from /dev/tty when
@@ -98,3 +98,6 @@ rust_install_completions() {
         printf '%s%s\n' "$prefix" "$v"
     done <<<"$values"
 }
+
+cmd_register "rust install" rust_install "[args]" "install Rust via rustup (args go to rustup-init, e.g. -y)"
+cmd_complete "rust install" rust_install_completions

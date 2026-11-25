@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
-# lib/wh_ch520.sh — 57u44 call recording via a Bluetooth headset (WH-CH520
+# mod/audio/wh-ch520.sh — 57u44 call recording via a Bluetooth headset (WH-CH520
 # by default): mixes the headset's microphone with whatever is playing on
 # it (the other side of the call, system sounds, etc.) into one audio file.
 #
 # Requires pactl (pipewire-pulse or pulseaudio-utils) and, for mp3 output,
 # ffmpeg.
 
-_WH_CH520_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P)"
-
-# Recordings land directly under tmp/ at the project root (one level above
-# lib/), which is gitignored.
-WH_CH520_OUTPUT_DIR="${WH_CH520_OUTPUT_DIR:-$(cd -- "$_WH_CH520_LIB_DIR/.." >/dev/null 2>&1 && pwd -P)/tmp}"
+# Recordings land directly under tmp/ at the project root, which is
+# gitignored.
+WH_CH520_OUTPUT_DIR="${WH_CH520_OUTPUT_DIR:-$ROOT_DIR/tmp}"
 WH_CH520_FORMAT="${WH_CH520_FORMAT:-wav}"   # wav (safe default) | mp3 | ogg
 # Base name for the null-sink/loopback mixing bus; each call to
 # wh_ch520_rec suffixes this with its own PID (see bus_name below) so
@@ -194,3 +192,6 @@ wh_ch520_rec() {
     _wh_ch520_cleanup
     trap - INT TERM
 }
+
+cmd_register "wh-ch520 rec"  wh_ch520_rec  "[device]" "record a call (mic + call audio); Ctrl+C to stop"
+cmd_register "wh-ch520 list" wh_ch520_list ""         "list connected audio devices (cards/sinks/sources)"
