@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# bin/57u44 — the `57u44` command for the shell; install.sh links it into
+# ~/.local/bin. It finds the checkout it belongs to through that symlink
+# and runs its 57u44.sh, so the installed command always runs this repo
+# (a `git pull` updates it; tmp/ and .env stay where they are).
+#
+#   57u44                     interactive prompt (REPL)
+#   57u44 docker images       one command, exit status is the command's
+#   57u44 help                list of commands
+#
+# Tab-completion in bash/zsh/fish (completion/) calls `57u44 __complete`.
+
+ROOT_DIR="$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")"
+exec bash "$ROOT_DIR/57u44.sh" "$@"

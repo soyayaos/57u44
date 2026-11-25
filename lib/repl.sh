@@ -14,8 +14,9 @@ _repl_exit() {
 }
 
 cmd_register help cmd_help "" "show this list"
-cmd_register exit _repl_exit "" "quit (same as 'quit')"
-cmd_register quit _repl_exit
+# exit/quit are registered by repl_run: outside the prompt (a one-shot
+# `57u44 <command>` from the shell) they mean nothing, so they're kept
+# out of 'help' and of the shell's Tab-completion there.
 
 # Tab-completion for the REPL's command grammar.
 #
@@ -74,6 +75,9 @@ _repl_tab() {
 repl_run() {
     local line cmd
     local -a args
+
+    cmd_register exit _repl_exit "" "quit (same as 'quit')"
+    cmd_register quit _repl_exit
 
     bind -x '"\t": _repl_tab' 2>/dev/null
 

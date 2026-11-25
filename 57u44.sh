@@ -2,12 +2,25 @@
 # 57u44 — entry point.
 #
 # Initializes the settings cache in SQLite ($HOME/.cache/57u44/settings.db,
-# see lib/cache.sh), loads every command module under mod/ and starts the
-# REPL (lib/repl.sh).
+# see lib/cache.sh), loads every command module under mod/ and then:
+#   57u44.sh                      starts the REPL (lib/repl.sh)
+#   57u44.sh docker images        runs that one command and exits with its
+#                                 status (same words as typed in the REPL)
+#   57u44.sh __complete CWORD WORD...
+#                                 prints Tab-completion candidates for the
+#                                 word at index CWORD of WORD... (see
+#                                 cmd_completions in lib/cmd.sh); used by
+#                                 the shell completion scripts in completion/
+#
+# From a shell it is usually run as `57u44` — the wrapper bin/57u44 that
+# install.sh links into ~/.local/bin.
 #
 # Layout:
-#   lib/   core: settings cache, command registry, REPL
-#   mod/   commands, in subfolders by topic (mod/docker/install/pg.sh, ...)
+#   lib/          core: settings cache, command registry, REPL
+#   mod/          commands, in subfolders by topic (mod/docker/install/pg.sh, ...)
+#   bin/57u44     the `57u44` command for the shell (wrapper of this file)
+#   completion/   Tab-completion of `57u44` for bash, zsh and fish
+#   install.sh    installs bin/57u44 and the completion for the current user
 #
 # Adding a command means adding (or extending) a file under mod/ that
 # defines the command's function and registers it with cmd_register
@@ -41,4 +54,10 @@ for _mod_file in "${_mod_files[@]}"; do
 done
 unset _mod_files _mod_file
 
-repl_run
+if (( $# == 0 )); then
+    repl_run
+elif [[ "$1" == __complete ]]; then
+    cmd_completions "${2:-0}" "${@:3}"
+else
+    cmd_dispatch "$@"
+fi
