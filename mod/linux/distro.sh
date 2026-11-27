@@ -135,8 +135,9 @@ linux_distro_detect() {
 
 # _linux_run CMD [ARG...] — runs a command as the current user, e.g. for
 # changes in the user's own home (~/.local/bin); with LINUX_INIT_DRY_RUN=1
-# (set by `linux init --dry-run`) only prints what it would run. Hooks
-# run every command that changes something through this or _linux_root.
+# (set by `linux init --dry-run` and `linux tune --dry-run`) only prints
+# what it would run. Hooks run every command that changes something
+# through this or _linux_root.
 _linux_run() {
     if (( ${LINUX_INIT_DRY_RUN:-0} )); then
         printf '  would run:'
