@@ -21,15 +21,51 @@ EOF
 }
 
 # _git_clone_into_subfolder_expand URL — expands short `user/repo` using
-# settings key `git.host` (default github.com); prints full URL as-is otherwise.
+# settings key `git.host` (default github.com), and strips web-UI suffixes
+# (e.g. /tree/main, /blob/..., /-/..., ?query, #fragment) from HTTP(S) URLs.
 _git_clone_into_subfolder_expand() {
-    local url="$1" host
+    local url="$1" host origin path
     if [[ "$url" != *"://"* && "$url" != git@* && "$url" =~ ^[^/]+/[^/]+$ ]]; then
         host=$(cache_get "git.host" 2>/dev/null)
         host="${host:-github.com}"
         printf 'https://%s/%s.git\n' "$host" "${url%.git}"
         return 0
     fi
+
+    if [[ "$url" =~ ^https?:// ]]; then
+        url="${url%%#*}"
+        url="${url%%\?*}"
+        while [[ "$url" == */ ]]; do
+            url="${url%/}"
+        done
+
+        if [[ "$url" =~ ^(https?://([^@/]+@)?([^/]+))/(.+)$ ]]; then
+            origin="${BASH_REMATCH[1]}"
+            host="${BASH_REMATCH[3]}"
+            path="${BASH_REMATCH[4]}"
+
+            path="${path%%/-/*}"
+            path="${path%/-}"
+
+            case "$host" in
+                github.com|bitbucket.org|codeberg.org|git.sr.ht)
+                    if [[ "$path" =~ ^([^/]+/[^/]+)/.*$ ]]; then
+                        path="${BASH_REMATCH[1]}"
+                    fi
+                    ;;
+                gitlab.com)
+                    ;;
+                *)
+                    if [[ "$path" =~ ^(.+/[^/]+)/(tree|blob|src|raw|commit|commits|pull|pulls|issues|releases|tags|branches|compare|actions|wiki|settings|archive|blame|edit|find)(/.*)?$ ]]; then
+                        path="${BASH_REMATCH[1]}"
+                    fi
+                    ;;
+            esac
+
+            url="${origin}/${path}"
+        fi
+    fi
+
     printf '%s\n' "$url"
 }
 
