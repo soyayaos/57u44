@@ -35,7 +35,7 @@ rust_install() {
 
 # Command-line options of rustup-init (the binary that sh.rustup.rs
 # downloads and runs), per its --help as of rustup-init 1.29.1. Used for
-# REPL tab-completion of `rust install ...`. The value lists are the
+# REPL tab-completion of `dev rust install ...`. The value lists are the
 # well-known names, not everything rustup accepts.
 RUSTUP_INIT_OPTS=(
     -v --verbose -q --quiet -y --yes
@@ -72,7 +72,7 @@ _rust_install_values() {
 }
 
 # rust_install_completions PREV CUR — prints, one per line, the
-# completions for the word CUR of a `rust install ...` line whose previous
+# completions for the word CUR of a `dev rust install ...` line whose previous
 # word is PREV: values when PREV is an option that takes one (or CUR is
 # in --opt=value form; a comma-separated list like -c a,b completes its
 # last item), rustup-init's options otherwise.
@@ -99,5 +99,5 @@ rust_install_completions() {
     done <<<"$values"
 }
 
-cmd_register "rust install" rust_install "[args]" "install Rust via rustup (args go to rustup-init, e.g. -y)"
-cmd_complete "rust install" rust_install_completions
+cmd_register "dev rust install" rust_install "[args]" "install Rust via rustup (args go to rustup-init, e.g. -y)"
+cmd_complete "dev rust install" rust_install_completions
