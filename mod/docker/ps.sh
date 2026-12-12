@@ -67,7 +67,7 @@ _docker_ps_print_network() {
         cname="${cnames[$i]}"
         cid="${cids[$i]}"
 
-        ip=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$name\").IPAddress}}" "$cid" 2>/dev/null)
+        ip=$(_docker_container_ip "$cid" "$name")
         status=$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null)
 
         if [[ "$status" == "running" ]]; then

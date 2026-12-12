@@ -50,7 +50,7 @@ docker_restart() {
     # creates via `docker network new`); docker's built-in "bridge",
     # "host" and "none" pseudo-networks reject it.
     if [[ -n "$network" && "$network" != "bridge" && "$network" != "host" && "$network" != "none" ]]; then
-        ip=$(docker inspect --format "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$name")
+        ip=$(_docker_container_ip "$name" "$network")
         network_args=(--network "$network")
         [[ -n "$ip" ]] && network_args+=(--ip "$ip")
     elif [[ -n "$network" ]]; then

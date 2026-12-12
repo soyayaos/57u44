@@ -171,3 +171,26 @@ _docker_service_published_ports() {
     [[ -n "${1:-}" ]] && declare -F "$fn" >/dev/null && "$fn"
     return 0
 }
+
+# _docker_container_ip CONTAINER NETWORK — prints CONTAINER's IPv4
+# address on NETWORK, preferring the live runtime IPAddress and falling
+# back to IPAMConfig.IPv4Address (which persists while the container is
+# stopped). Prints nothing if no IP is assigned.
+#
+# Uses `json` in the Go template because Docker 29+ stores IP addresses
+# as netip.Addr whose default stringification for an unset address is
+# "invalid IP", whereas JSON serialization yields "".
+_docker_container_ip() {
+    local container="$1" network="$2" line ip=""
+
+    while IFS= read -r line; do
+        line="${line%\"}"
+        line="${line#\"}"
+        [[ -n "$line" && "$line" != "null" ]] || continue
+        ip="$line"
+        break
+    done < <(docker inspect --format "{{with (index .NetworkSettings.Networks \"$network\")}}{{json .IPAddress}}{{\"\n\"}}{{if .IPAMConfig}}{{json .IPAMConfig.IPv4Address}}{{end}}{{end}}" "$container" 2>/dev/null)
+
+    [[ -n "$ip" ]] && printf '%s' "$ip"
+    return 0
+}
