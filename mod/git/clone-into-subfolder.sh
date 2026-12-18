@@ -107,6 +107,7 @@ _git_clone_into_subfolder_complete() {
 git_clone_into_subfolder() {
     local git_url="" base="." batch=50 mode="skip" dry_run=0 rel_dir target_dir
     local explicit_shallow=0 has_branch_mode=0 arg
+    local shallow_file before after
     local -a clone_args=() init_clone_args=()
 
     while (( $# > 0 )); do
@@ -237,7 +238,8 @@ git_clone_into_subfolder() {
             echo "[dry-run] git clone ${clone_args[*]:+${clone_args[*]} }$git_url $target_dir"
         else
             echo "[dry-run] git clone ${init_clone_args[*]} ${clone_args[*]:+${clone_args[*]} }$git_url $target_dir"
-            echo "[dry-run] while [ \"\$(git -C $target_dir rev-parse --is-shallow-repository)\" = \"true\" ]; do git -C $target_dir fetch --deepen=$batch || break; done"
+            echo "[dry-run] while shallow file in $target_dir changes: git -C $target_dir fetch --deepen=$batch"
+            echo "[dry-run] if still shallow: git -C $target_dir fetch --unshallow"
         fi
         return 0
     fi
@@ -247,12 +249,26 @@ git_clone_into_subfolder() {
     git clone "${init_clone_args[@]}" "${clone_args[@]}" "$git_url" "$target_dir" || return $?
 
     if [[ "$explicit_shallow" -eq 0 ]]; then
-        while [[ "$(git -C "$target_dir" rev-parse --is-shallow-repository 2>/dev/null)" == "true" ]]; do
+        shallow_file=$(git -C "$target_dir" rev-parse --git-path shallow 2>/dev/null)
+        [[ -n "$shallow_file" && "$shallow_file" != /* ]] && shallow_file="$target_dir/$shallow_file"
+
+        while [[ -n "$shallow_file" && -f "$shallow_file" ]]; do
+            before=$(<"$shallow_file")
             echo "deepening (+$batch): $target_dir"
             git -C "$target_dir" fetch --deepen="$batch" || {
                 echo "57u44: deepen failed for $target_dir" >&2
                 return 1
             }
+            [[ -f "$shallow_file" ]] || break
+            after=$(<"$shallow_file")
+            if [[ "$before" == "$after" ]]; then
+                echo "unshallowing: $target_dir"
+                git -C "$target_dir" fetch --unshallow || {
+                    echo "57u44: unshallow failed for $target_dir" >&2
+                    return 1
+                }
+                break
+            fi
         done
     fi
 }
