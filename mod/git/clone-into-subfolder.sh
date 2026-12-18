@@ -13,6 +13,7 @@ settings 'git.host', default github.com).
 
 options:
       --base <dir>   base directory for cloning (default ".")
+      --batch <n>    shallow clone and deepen batch size (default 50)
       --pull         if target exists, run `git pull --ff-only`
       --fetch        if target exists, run `git fetch --prune`
       --dry-run      show what would be done without modifying anything
@@ -98,14 +99,15 @@ _git_clone_into_subfolder_parse() {
 
 # _git_clone_into_subfolder_complete PREV CUR — Tab-completion.
 _git_clone_into_subfolder_complete() {
-    printf '%s\n' --base --pull --fetch --dry-run -h --help
+    printf '%s\n' --base --batch --pull --fetch --dry-run -h --help
 }
 
 # git_clone_into_subfolder <git-url|user/repo> [options] [git-clone-args...] —
 # clones into <base>/<domain>/<user>/<repo>, or updates if --pull/--fetch is set.
 git_clone_into_subfolder() {
-    local git_url="" base="." mode="skip" dry_run=0 rel_dir target_dir
-    local -a clone_args=()
+    local git_url="" base="." batch=50 mode="skip" dry_run=0 rel_dir target_dir
+    local explicit_shallow=0 has_branch_mode=0 arg
+    local -a clone_args=() init_clone_args=()
 
     while (( $# > 0 )); do
         case "$1" in
@@ -120,6 +122,15 @@ git_clone_into_subfolder() {
                 ;;
             --base=*)
                 base="${1#*=}"
+                shift
+                ;;
+            --batch)
+                (( $# < 2 )) && { echo "57u44: --batch requires a value" >&2; return 1; }
+                batch="$2"
+                shift 2
+                ;;
+            --batch=*)
+                batch="${1#*=}"
                 shift
                 ;;
             --pull)
@@ -152,6 +163,11 @@ git_clone_into_subfolder() {
 
     if [[ -z "$git_url" ]]; then
         _git_clone_into_subfolder_usage
+        return 1
+    fi
+
+    if [[ ! "$batch" =~ ^[1-9][0-9]*$ ]]; then
+        echo "57u44: --batch must be a positive integer: $batch" >&2
         return 1
     fi
 
@@ -199,15 +215,46 @@ git_clone_into_subfolder() {
         return
     fi
 
+    for arg in "${clone_args[@]}"; do
+        case "$arg" in
+            --depth|--depth=*|--shallow-since|--shallow-since=*|--shallow-exclude|--shallow-exclude=*)
+                explicit_shallow=1
+                ;;
+            --single-branch|--no-single-branch)
+                has_branch_mode=1
+                ;;
+        esac
+    done
+
+    if [[ "$explicit_shallow" -eq 0 ]]; then
+        init_clone_args=(--depth="$batch")
+        [[ "$has_branch_mode" -eq 0 ]] && init_clone_args+=(--no-single-branch)
+    fi
+
     if [[ "$dry_run" -eq 1 ]]; then
         echo "[dry-run] mkdir -p $(dirname "$target_dir")"
-        echo "[dry-run] git clone ${clone_args[*]:+${clone_args[*]} }$git_url $target_dir"
+        if [[ "$explicit_shallow" -eq 1 ]]; then
+            echo "[dry-run] git clone ${clone_args[*]:+${clone_args[*]} }$git_url $target_dir"
+        else
+            echo "[dry-run] git clone ${init_clone_args[*]} ${clone_args[*]:+${clone_args[*]} }$git_url $target_dir"
+            echo "[dry-run] while [ \"\$(git -C $target_dir rev-parse --is-shallow-repository)\" = \"true\" ]; do git -C $target_dir fetch --deepen=$batch || break; done"
+        fi
         return 0
     fi
 
     echo "cloning into: $target_dir"
     mkdir -p "$(dirname "$target_dir")" || return 1
-    git clone "${clone_args[@]}" "$git_url" "$target_dir"
+    git clone "${init_clone_args[@]}" "${clone_args[@]}" "$git_url" "$target_dir" || return $?
+
+    if [[ "$explicit_shallow" -eq 0 ]]; then
+        while [[ "$(git -C "$target_dir" rev-parse --is-shallow-repository 2>/dev/null)" == "true" ]]; do
+            echo "deepening (+$batch): $target_dir"
+            git -C "$target_dir" fetch --deepen="$batch" || {
+                echo "57u44: deepen failed for $target_dir" >&2
+                return 1
+            }
+        done
+    fi
 }
 
 cmd_register "git clone-into-subfolder" git_clone_into_subfolder "<url|user/repo> [options]" "clone a git repo into <domain>/<user>/<repo>"
