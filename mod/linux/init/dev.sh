@@ -24,6 +24,7 @@ libxml2-utils    fedora=libxml2  arch=libxml2  suse=libxml2-tools
 linux-perf       ubuntu=linux-tools-generic  fedora=perf  arch=perf  suse=perf  alpine=perf
 ltrace
 hyperfine        debian=https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine_2.0.0_{arch}.deb
+kcov             rhel=-  centos=-  alpine=-
 LIST
 }
 
