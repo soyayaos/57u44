@@ -34,4 +34,26 @@ _linux_src_fakesteak() {
     SRC_BINS=(bin/fakesteak)
 }
 
-# Settings go into _linux_init_workstation_setup() here (see mod/linux/init.sh).
+# _linux_init_workstation_setup — workstation settings applied after the
+# packages are installed.
+_linux_init_workstation_setup() {
+    local rc=0 st
+
+    st=0
+    _linux_require_cmd locale-gen "locales fedora=- suse=- alpine=-" "locale-gen en_GB.UTF-8" || st=$?
+    if (( st == 0 )); then
+        _linux_root locale-gen en_GB.UTF-8 || rc=1
+    elif (( st != 2 )); then
+        rc=1
+    fi
+
+    st=0
+    _linux_require_cmd localectl "systemd alpine=-" "localectl set-locale LC_TIME=en_GB.UTF-8" || st=$?
+    if (( st == 0 )); then
+        _linux_root localectl set-locale LC_TIME=en_GB.UTF-8 || rc=1
+    elif (( st != 2 )); then
+        rc=1
+    fi
+
+    return "$rc"
+}

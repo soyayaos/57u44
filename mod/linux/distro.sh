@@ -293,3 +293,62 @@ _linux_pkg_install() {
         apk)     _linux_root apk add "$@" ;;
     esac
 }
+
+# _linux_require_cmd CMD [PKG_SPEC] [LABEL] — checks whether CMD is
+# available via `command -v`. If missing, resolves PKG_SPEC (same format
+# as package list lines in mod/linux/init.sh; defaults to CMD) and offers
+# to install it interactively.
+#
+# Return codes:
+#   0 — CMD is available (already present, just installed, or --dry-run)
+#   2 — skipped (declined by user, non-interactive shell, or no package
+#       for this distro); a message explaining why is printed
+#   1 — installation failed or CMD is still missing after installing
+_linux_require_cmd() {
+    local cmd="$1" spec="${2:-$1}" label="${3:-steps requiring $1}"
+    local answer=""
+    local -a pkgs=()
+
+    command -v "$cmd" >/dev/null 2>&1 && return 0
+
+    if [[ -z "$LINUX_PKG_MANAGER" ]]; then
+        linux_distro_detect || return 1
+    fi
+
+    mapfile -t pkgs < <(_linux_pkg_resolve "$spec")
+    if (( ${#pkgs[@]} == 0 )); then
+        echo "  skipping $label: $cmd is not installed (no package configured for $LINUX_DISTRO_NAME)"
+        return 2
+    fi
+
+    if (( ${LINUX_INIT_DRY_RUN:-0} )); then
+        echo "  $cmd not found; would offer to install: ${pkgs[*]}"
+        return 0
+    fi
+
+    if [[ ! -t 0 ]]; then
+        echo "  skipping $label: $cmd is not installed (non-interactive shell)"
+        return 2
+    fi
+
+    read -r -p "Command '$cmd' is not installed. Install ${pkgs[*]}? [y/N] " answer || {
+        echo
+        echo "  skipping $label: $cmd is not installed (installation of ${pkgs[*]} declined)"
+        return 2
+    }
+
+    case "$answer" in
+        [Yy]|[Yy][Ee][Ss])
+            _linux_pkg_install "${pkgs[@]}" || return 1
+            if ! command -v "$cmd" >/dev/null 2>&1; then
+                echo "57u44: $cmd is still not found after installing ${pkgs[*]}" >&2
+                return 1
+            fi
+            return 0
+            ;;
+        *)
+            echo "  skipping $label: $cmd is not installed (installation of ${pkgs[*]} declined)"
+            return 2
+            ;;
+    esac
+}
